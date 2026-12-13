@@ -762,14 +762,18 @@ if st.button(
             )
 
             chart_data = pd.DataFrame({
-                "Status": [
-                    "Matched",
-                    "Mismatch",
-                    "Missing Payment",
-                    "Missing Order",
-                    "Duplicates"
-                ],
-                "Records": [
-                    matched_count,
-                    mismatch_count,
-                    missing_pa
+    "Status": [
+        "Matched",
+        "Mismatch",
+        "Missing Payment",
+        "Missing Order",
+        "Duplicates"
+    ],
+    "Records": [
+        matched_count,
+        mismatch_count,
+        missing_payment_count,
+        missing_order_count,
+        duplicate_count
+    ]
+})
