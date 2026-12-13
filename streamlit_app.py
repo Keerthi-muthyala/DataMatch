@@ -849,23 +849,37 @@ if st.button(
         # 13. EXCEL REPORT
         # =================================================
 
-        st.markdown(
-            '<div class="section-title">'
-            '8. Download Reconciliation Report'
-            '</div>',
-            unsafe_allow_html=True
-        )
+        
+st.markdown(
+    '<div class="section-title">'
+    '8. Download Reconciliation Report'
+    '</div>',
+    unsafe_allow_html=True
+)
 
-        excel_data = format_excel({
-            "Summary": summary,
-            "Complete Report": report,
-            "Exceptions": exceptions_report,
-            "Mismatch Details": mismatch_report,
-            "Duplicate Review": duplicate_report
-        })
+excel_data = format_excel({
+    "Summary": summary,
+    "Complete Report": report,
+    "Exceptions": exceptions_report,
+    "Mismatch Details": mismatch_report,
+    "Duplicate Review": duplicate_report
+})
 
-        st.markdown("""
-        <div class="info-card">
-            <b>Excel report is ready.</b>
-            <p style="color:#64748B;">
-           
+st.markdown("""
+<div class="info-card">
+    <b>Excel report is ready.</b>
+    <p style="color:#64748B;">
+        Your reconciliation report is ready to download.
+    </p>
+</div>
+""", unsafe_allow_html=True)
+
+st.download_button(
+    label="Download Excel Report",
+    data=excel_data,
+    file_name="DataMatch_Reconciliation_Report.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+st.markdown("---")
+st.caption("DataMatch | Intelligent File Comparison & Reconciliation System")
