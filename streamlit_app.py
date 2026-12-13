@@ -877,9 +877,4 @@ st.markdown("""
 st.download_button(
     label="Download Excel Report",
     data=excel_data,
-    file_name="DataMatch_Reconciliation_Report.xlsx",
-    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-)
-
-st.markdown("---")
-st.caption("DataMatch | Intelligent File Comparison & Reconciliation System")
+    file_name="DataMatch_Reconc
