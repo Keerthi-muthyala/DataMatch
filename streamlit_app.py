@@ -2,6 +2,8 @@
 import streamlit as st
 import pandas as pd
 import io
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
 
 st.set_page_config(page_title="DataMatch", layout="wide")
 
@@ -10,8 +12,8 @@ st.caption("Intelligent File Comparison & Reconciliation System")
 
 st.subheader("1. Upload Files")
 
-orders_file = st.file_uploader("Upload Orders file", type=["csv", "xlsx"], key="orders")
-payments_file = st.file_uploader("Upload Payments file", type=["csv", "xlsx"], key="payments")
+orders_file = st.file_uploader("Upload Orders file", type=["csv", "xlsx"])
+payments_file = st.file_uploader("Upload Payments file", type=["csv", "xlsx"])
 
 
 def read_file(file):
@@ -26,6 +28,52 @@ def normalize(value):
     if isinstance(value, str):
         return value.strip()
     return value
+
+
+def format_excel(writer):
+    workbook = writer.book
+
+    for sheet in workbook.worksheets:
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill(
+                fill_type="solid",
+                fgColor="1F4E78"
+            )
+            cell.alignment = Alignment(horizontal="center")
+
+        for column in sheet.columns:
+            max_length = 0
+            column_letter = get_column_letter(column[0].column)
+
+            for cell in column:
+                if cell.value is not None:
+                    max_length = max(max_length, len(str(cell.value)))
+
+            sheet.column_dimensions[column_letter].width = min(
+                max_length + 4, 35
+            )
+
+        headers = {
+            cell.value: cell.column
+            for cell in sheet[1]
+        }
+
+        status_column = headers.get("Status")
+
+        if status_column:
+            for row in range(2, sheet.max_row + 1):
+                status = sheet.cell(row, status_column).value
+
+                if status != "Matched":
+                    for cell in sheet[row]:
+                        cell.fill = PatternFill(
+                            fill_type="solid",
+                            fgColor="FCE4D6"
+                        )
 
 
 if orders_file and payments_file:
@@ -47,16 +95,22 @@ if orders_file and payments_file:
         orders_dup = orders[orders.duplicated("Order_ID", keep=False)].copy()
         payments_dup = payments[payments.duplicated("Order_ID", keep=False)].copy()
 
-        orders_dup["Source"] = "Orders"
-        payments_dup["Source"] = "Payments"
+        for df, source in [
+            (orders_dup, "Orders"),
+            (payments_dup, "Payments")
+        ]:
+            df["Source"] = source
 
-        for df in [orders_dup, payments_dup]:
             if not df.empty:
-                df["Occurrence_Count"] = df.groupby("Order_ID")["Order_ID"].transform("size")
+                df["Occurrence_Count"] = df.groupby(
+                    "Order_ID"
+                )["Order_ID"].transform("size")
                 df["Review_Status"] = "Needs Review"
 
         duplicate_report = pd.concat(
-            [orders_dup, payments_dup], ignore_index=True, sort=False
+            [orders_dup, payments_dup],
+            ignore_index=True,
+            sort=False
         )
 
         if duplicate_report.empty:
@@ -69,8 +123,8 @@ if orders_file and payments_file:
         payments_clean = payments.drop_duplicates("Order_ID", keep=False).copy()
 
         compare_columns = [
-            c for c in orders.columns
-            if c != "Order_ID" and c in payments.columns
+            col for col in orders.columns
+            if col != "Order_ID" and col in payments.columns
         ]
 
         report = pd.merge(
@@ -135,20 +189,18 @@ if orders_file and payments_file:
         c5.metric("Missing Order", missing_order)
         c6.metric("Duplicate Records", duplicate_count)
 
-        chart_data = pd.DataFrame({
-            "Status": [
-                "Matched", "Mismatch",
-                "Missing Payment", "Missing Order",
-                "Duplicate Review"
-            ],
+        chart = pd.DataFrame({
             "Records": [
                 matched, mismatched, missing_payment,
                 missing_order, duplicate_count
             ]
-        })
+        }, index=[
+            "Matched", "Mismatch", "Missing Payment",
+            "Missing Order", "Duplicate Review"
+        ])
 
         st.subheader("4. Status Distribution")
-        st.bar_chart(chart_data.set_index("Status"))
+        st.bar_chart(chart)
 
         st.subheader("5. Complete Comparison Report")
         st.dataframe(report, use_container_width=True)
@@ -164,8 +216,6 @@ if orders_file and payments_file:
 
         st.subheader("8. Duplicate Review Report")
         st.dataframe(duplicate_report, use_container_width=True)
-
-        st.subheader("9. Download Excel Report")
 
         summary = pd.DataFrame({
             "Metric": [
@@ -191,8 +241,12 @@ if orders_file and payments_file:
             mismatch_report.to_excel(writer, sheet_name="Mismatch Details", index=False)
             duplicate_report.to_excel(writer, sheet_name="Duplicate Review", index=False)
 
+            format_excel(writer)
+
+        st.subheader("9. Download Report")
+
         st.download_button(
-            "📥 Download DataMatch Excel Report",
+            "Download Formatted DataMatch Report",
             data=output.getvalue(),
             file_name="DataMatch_Report.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
