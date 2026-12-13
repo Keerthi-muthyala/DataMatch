@@ -2,506 +2,677 @@
 import streamlit as st
 import pandas as pd
 import io
-
+import math
+from datetime import datetime
 from openpyxl import load_workbook
 from openpyxl.chart import BarChart, Reference
 
 
+# --------------------------------------------------
 # PAGE CONFIGURATION
+# --------------------------------------------------
+
 st.set_page_config(
-    page_title="DataMatch",
+    page_title="DataMatch | File Reconciliation",
     page_icon="📊",
     layout="wide"
 )
 
 
-# APPLICATION HEADER
-st.title("DataMatch")
-st.subheader("Intelligent File Comparison & Reconciliation System")
+# --------------------------------------------------
+# FILE LOADING AND VALIDATION
+# --------------------------------------------------
 
-st.write(
-    "Upload two Excel or CSV files to identify matched records, "
-    "mismatches, missing records and duplicates."
-)
+def load_file(uploaded_file):
 
-st.divider()
-
-
-# LOAD AND VALIDATE FILES
-def load_file(uploaded_file, file_name):
+    file_bytes = uploaded_file.getvalue()
+    file_name = uploaded_file.name.lower()
 
     try:
-        uploaded_file.seek(0)
+        if file_name.endswith(".csv"):
+            df = pd.read_csv(io.BytesIO(file_bytes))
 
-        if uploaded_file.name.lower().endswith(".csv"):
-            df = pd.read_csv(uploaded_file)
+        elif file_name.endswith(".xlsx"):
+            df = pd.read_excel(io.BytesIO(file_bytes), engine="openpyxl")
+
         else:
-            df = pd.read_excel(
-                uploaded_file,
-                engine="openpyxl"
-            )
+            raise ValueError("Only CSV and XLSX files are supported.")
 
         if df.empty:
             raise ValueError("The uploaded file is empty.")
 
-        df.columns = df.columns.astype(str).str.strip()
+        if len(df.columns) == 0:
+            raise ValueError("No columns were found in the file.")
 
-        if "Order_ID" not in df.columns:
+        df.columns = [str(col).strip() for col in df.columns]
+
+        if len(set(df.columns)) != len(df.columns):
             raise ValueError(
-                "Required column 'Order_ID' is missing."
+                "Duplicate column names found. Please correct the file headers."
             )
-
-        if df["Order_ID"].isna().any():
-            raise ValueError(
-                "Order_ID contains empty values. Please correct the file."
-            )
-
-        st.success(f"{file_name} loaded successfully!")
 
         return df
 
     except Exception as error:
-        raise ValueError(
-            f"Could not read {file_name}: {error}"
-        )
+        raise ValueError(f"Could not read {uploaded_file.name}: {error}")
 
 
+# --------------------------------------------------
+# VALUE COMPARISON
+# --------------------------------------------------
+
+def values_match(value1, value2):
+
+    if pd.isna(value1) and pd.isna(value2):
+        return True
+
+    if pd.isna(value1) or pd.isna(value2):
+        return False
+
+    try:
+        number1 = float(value1)
+        number2 = float(value2)
+
+        if math.isfinite(number1) and math.isfinite(number2):
+            return math.isclose(
+                number1,
+                number2,
+                rel_tol=1e-9,
+                abs_tol=1e-9
+            )
+
+    except (ValueError, TypeError, OverflowError):
+        pass
+
+    return str(value1).strip() == str(value2).strip()
+
+
+# --------------------------------------------------
 # DUPLICATE DETECTION
-def find_duplicates(df, source_name):
+# --------------------------------------------------
 
-    duplicate_rows = []
+def detect_duplicates(df, key_column, source_name):
 
-    repeated_ids = df[
-        df.duplicated(
-            subset=["Order_ID"],
-            keep=False
-        )
-    ]
+    review_records = []
 
-    if not repeated_ids.empty:
+    # Repeated ID detection
+    duplicate_mask = df.duplicated(
+        subset=[key_column],
+        keep=False
+    )
 
-        for order_id, group in repeated_ids.groupby(
-            "Order_ID",
+    duplicate_rows = df[duplicate_mask]
+
+    if not duplicate_rows.empty:
+
+        counts = duplicate_rows[key_column].value_counts(dropna=False)
+
+        for key_value, count in counts.items():
+
+            review_records.append({
+                "Source_File": source_name,
+                "Duplicate_Type": "Repeated ID",
+                "Record_ID": key_value,
+                "Occurrence_Count": int(count),
+                "Review_Status": "Needs Review"
+            })
+
+    # Missing ID detection
+    missing_key_rows = df[df[key_column].isna()]
+
+    if not missing_key_rows.empty:
+
+        review_records.append({
+            "Source_File": source_name,
+            "Duplicate_Type": "Missing ID",
+            "Record_ID": "Missing",
+            "Occurrence_Count": len(missing_key_rows),
+            "Review_Status": "Needs Review"
+        })
+
+    # Exact duplicate row detection
+    exact_mask = df.duplicated(keep=False)
+    exact_rows = df[exact_mask]
+
+    if not exact_rows.empty:
+
+        exact_counts = exact_rows.groupby(
+            list(df.columns),
             dropna=False
-        ):
+        ).size()
 
-            duplicate_rows.append({
+        for _, count in exact_counts.items():
+
+            review_records.append({
                 "Source_File": source_name,
-                "Duplicate_Type": "Repeated Order_ID",
-                "Order_ID": order_id,
-                "Occurrence_Count": len(group),
-                "Review_Status": "Needs Review",
-                "Record_Details": group.to_json(
-                    orient="records",
-                    default_handler=str
-                )
+                "Duplicate_Type": "Exact Duplicate Row",
+                "Record_ID": "See source file",
+                "Occurrence_Count": int(count),
+                "Review_Status": "Needs Review"
             })
 
-    exact_duplicates = df[
-        df.duplicated(keep=False)
-    ]
-
-    if not exact_duplicates.empty:
-
-        for _, row in exact_duplicates.iterrows():
-
-            duplicate_rows.append({
-                "Source_File": source_name,
-                "Duplicate_Type": "Exact Duplicate",
-                "Order_ID": row["Order_ID"],
-                "Occurrence_Count": len(exact_duplicates),
-                "Review_Status": "Needs Review",
-                "Record_Details": str(row.to_dict())
-            })
-
-    return duplicate_rows
+    return pd.DataFrame(review_records)
 
 
-# COMPARE FILES
-def compare_files(orders, payments):
+# --------------------------------------------------
+# MAIN COMPARISON ENGINE
+# --------------------------------------------------
 
-    orders = orders.copy()
-    payments = payments.copy()
+def compare_files(
+    orders,
+    payments,
+    key_column,
+    compare_columns
+):
 
-    orders["Order_ID"] = orders["Order_ID"].astype(str).str.strip()
-    payments["Order_ID"] = payments["Order_ID"].astype(str).str.strip()
-
-    if (orders["Order_ID"] == "").any():
-        raise ValueError("Orders contains an empty Order_ID.")
-
-    if (payments["Order_ID"] == "").any():
-        raise ValueError("Payments contains an empty Order_ID.")
-
-    duplicate_report = []
-
-    duplicate_report.extend(
-        find_duplicates(orders, "Orders")
+    # Identify repeated IDs
+    orders_duplicate_ids = set(
+        orders.loc[
+            orders.duplicated(key_column, keep=False)
+            & orders[key_column].notna(),
+            key_column
+        ].tolist()
     )
 
-    duplicate_report.extend(
-        find_duplicates(payments, "Payments")
+    payments_duplicate_ids = set(
+        payments.loc[
+            payments.duplicated(key_column, keep=False)
+            & payments[key_column].notna(),
+            key_column
+        ].tolist()
     )
 
-    duplicate_orders = orders[
-        orders.duplicated(
-            subset=["Order_ID"],
-            keep=False
-        )
-    ]
+    # Exclude repeated IDs and missing IDs from automatic matching
+    orders_clean = orders[
+        ~orders[key_column].isin(orders_duplicate_ids)
+        & orders[key_column].notna()
+    ].copy()
 
-    duplicate_payments = payments[
-        payments.duplicated(
-            subset=["Order_ID"],
-            keep=False
-        )
-    ]
+    payments_clean = payments[
+        ~payments[key_column].isin(payments_duplicate_ids)
+        & payments[key_column].notna()
+    ].copy()
 
-    # Exclude repeated IDs from automatic comparison.
-    # They remain available in the duplicate review report.
-
-    clean_orders = orders.drop_duplicates(
-        subset=["Order_ID"],
-        keep=False
-    )
-
-    clean_payments = payments.drop_duplicates(
-        subset=["Order_ID"],
-        keep=False
-    )
-
-    common_columns = [
-        col for col in orders.columns
-        if col in payments.columns and col != "Order_ID"
-    ]
-
-    report = pd.merge(
-        clean_orders,
-        clean_payments,
-        on="Order_ID",
+    # Outer merge keeps records from both files
+    merged = pd.merge(
+        orders_clean,
+        payments_clean,
+        on=key_column,
         how="outer",
-        suffixes=("_Order", "_Payment"),
+        suffixes=("_Orders", "_Payments"),
         indicator=True
     )
 
     statuses = []
-    mismatch_columns = []
+    mismatched_columns = []
 
-    for _, row in report.iterrows():
+    for _, row in merged.iterrows():
+
+        differences = []
 
         if row["_merge"] == "left_only":
-            statuses.append("Missing Payment")
-            mismatch_columns.append("")
+            status = "Missing Payment"
 
         elif row["_merge"] == "right_only":
-            statuses.append("Missing Order")
-            mismatch_columns.append("")
+            status = "Missing Order"
 
         else:
 
-            mismatches = []
+            for column in compare_columns:
 
-            for column in common_columns:
+                order_column = column + "_Orders"
+                payment_column = column + "_Payments"
 
-                order_value = row[f"{column}_Order"]
-                payment_value = row[f"{column}_Payment"]
+                if not values_match(
+                    row[order_column],
+                    row[payment_column]
+                ):
+                    differences.append(column)
 
-                if pd.isna(order_value) and pd.isna(payment_value):
-                    continue
-
-                if pd.isna(order_value) or pd.isna(payment_value):
-                    mismatches.append(column)
-
-                elif order_value != payment_value:
-                    mismatches.append(column)
-
-            if mismatches:
-                statuses.append("Mismatch")
+            if differences:
+                status = "Mismatch"
             else:
-                statuses.append("Matched")
+                status = "Matched"
 
-            mismatch_columns.append(", ".join(mismatches))
+        statuses.append(status)
+        mismatched_columns.append(differences)
 
-    report["Mismatched_Columns"] = mismatch_columns
-    report["Status"] = statuses
+    merged["Mismatched_Columns"] = mismatched_columns
+    merged["Status"] = statuses
 
-    report.drop(columns=["_merge"], inplace=True)
+    merged.drop(columns=["_merge"], inplace=True)
 
-    duplicate_report_df = pd.DataFrame(
-        duplicate_report,
-        columns=[
-            "Source_File",
-            "Duplicate_Type",
-            "Order_ID",
-            "Occurrence_Count",
-            "Review_Status",
-            "Record_Details"
-        ]
-    )
-
-    return report, duplicate_report_df, common_columns
+    return merged
 
 
-# CREATE EXCEL REPORT
+# --------------------------------------------------
+# EXCEL REPORT GENERATION
+# --------------------------------------------------
+
 def create_excel_report(
-    report,
-    duplicate_report,
-    summary
+    summary_df,
+    complete_report,
+    exceptions_report,
+    duplicate_review
 ):
 
     output = io.BytesIO()
-
-    exceptions = report[
-        report["Status"] != "Matched"
-    ]
 
     with pd.ExcelWriter(
         output,
         engine="openpyxl"
     ) as writer:
 
-        summary.to_excel(
+        summary_df.to_excel(
             writer,
             sheet_name="Summary",
             index=False
         )
 
-        report.to_excel(
+        complete_report.to_excel(
             writer,
             sheet_name="Complete Report",
             index=False
         )
 
-        exceptions.to_excel(
+        exceptions_report.to_excel(
             writer,
             sheet_name="Exceptions Report",
             index=False
         )
 
-        duplicate_report.to_excel(
+        duplicate_review.to_excel(
             writer,
             sheet_name="Duplicate Review",
             index=False
         )
 
+        workbook = writer.book
+
+        for worksheet in workbook.worksheets:
+
+            worksheet.freeze_panes = "A2"
+            worksheet.auto_filter.ref = worksheet.dimensions
+
+            for column_cells in worksheet.columns:
+
+                max_length = 0
+                column_letter = column_cells[0].column_letter
+
+                for cell in column_cells:
+
+                    if cell.value is not None:
+                        max_length = max(
+                            max_length,
+                            len(str(cell.value))
+                        )
+
+                worksheet.column_dimensions[
+                    column_letter
+                ].width = min(max_length + 3, 35)
+
+        # Add a chart to the Summary sheet
+        summary_sheet = workbook["Summary"]
+
+        chart = BarChart()
+        chart.title = "Reconciliation Results"
+        chart.y_axis.title = "Number of Records"
+        chart.x_axis.title = "Status"
+
+        data = Reference(
+            summary_sheet,
+            min_col=2,
+            min_row=1,
+            max_row=5
+        )
+
+        categories = Reference(
+            summary_sheet,
+            min_col=1,
+            min_row=2,
+            max_row=5
+        )
+
+        chart.add_data(data, titles_from_data=True)
+        chart.set_categories(categories)
+
+        summary_sheet.add_chart(chart, "D2")
+
     output.seek(0)
 
-    return output
+    return output.getvalue()
 
 
-# FILE UPLOAD SECTION
-st.header("Upload Files")
+# --------------------------------------------------
+# STREAMLIT USER INTERFACE
+# --------------------------------------------------
+
+st.title("📊 DataMatch")
+st.subheader("Intelligent File Comparison & Reconciliation System")
+
+st.write(
+    "Compare two Excel or CSV files, identify mismatches, "
+    "find missing records, and review duplicates."
+)
+
+st.divider()
+
+st.markdown("### Step 1: Upload your files")
 
 col1, col2 = st.columns(2)
 
 with col1:
 
-    st.subheader("Orders File")
-
     orders_file = st.file_uploader(
-        "Upload Orders Excel or CSV",
-        type=["xlsx", "xls", "csv"],
+        "Upload Orders File",
+        type=["csv", "xlsx"],
         key="orders_upload"
     )
 
 with col2:
 
-    st.subheader("Payments File")
-
     payments_file = st.file_uploader(
-        "Upload Payments Excel or CSV",
-        type=["xlsx", "xls", "csv"],
+        "Upload Payments File",
+        type=["csv", "xlsx"],
         key="payments_upload"
     )
 
 
-# COMPARISON BUTTON
-if orders_file is not None and payments_file is not None:
+# --------------------------------------------------
+# LOAD UPLOADED FILES
+# --------------------------------------------------
 
-    st.success("Both files have been selected.")
+orders_df = None
+payments_df = None
 
-    if st.button(
-        "Compare Files",
-        type="primary",
-        use_container_width=True
-    ):
+if orders_file is not None:
 
-        try:
+    try:
+        orders_df = load_file(orders_file)
+        st.success("Orders file loaded successfully!")
 
-            with st.spinner("Comparing files. Please wait..."):
+    except Exception as error:
+        st.error(str(error))
 
-                orders_df = load_file(
-                    orders_file,
-                    "Orders File"
-                )
+if payments_file is not None:
 
-                payments_df = load_file(
-                    payments_file,
-                    "Payments File"
-                )
+    try:
+        payments_df = load_file(payments_file)
+        st.success("Payments file loaded successfully!")
 
-                report, duplicate_report, common_columns = compare_files(
+    except Exception as error:
+        st.error(str(error))
+
+
+# --------------------------------------------------
+# FILE PREVIEW AND COMPARISON OPTIONS
+# --------------------------------------------------
+
+if orders_df is not None and payments_df is not None:
+
+    st.divider()
+    st.markdown("### Step 2: Review uploaded files")
+
+    preview_col1, preview_col2 = st.columns(2)
+
+    with preview_col1:
+        st.write("**Orders Preview**")
+        st.dataframe(orders_df.head(5), use_container_width=True)
+
+    with preview_col2:
+        st.write("**Payments Preview**")
+        st.dataframe(payments_df.head(5), use_container_width=True)
+
+    common_columns = [
+        column
+        for column in orders_df.columns
+        if column in payments_df.columns
+    ]
+
+    if not common_columns:
+
+        st.error(
+            "No common columns were found. "
+            "Both files need a matching ID column."
+        )
+
+    else:
+
+        st.markdown("### Step 3: Configure comparison")
+
+        key_column = st.selectbox(
+            "Select the common ID column",
+            common_columns
+        )
+
+        available_compare_columns = [
+            column
+            for column in common_columns
+            if column != key_column
+        ]
+
+        compare_columns = st.multiselect(
+            "Select columns to compare",
+            available_compare_columns,
+            default=available_compare_columns
+        )
+
+        st.caption(
+            "Repeated IDs and records with missing IDs are flagged "
+            "for review rather than automatically matched."
+        )
+
+        if st.button(
+            "Compare Files",
+            type="primary",
+            use_container_width=True
+        ):
+
+            try:
+
+                comparison = compare_files(
                     orders_df,
-                    payments_df
+                    payments_df,
+                    key_column,
+                    compare_columns
                 )
 
-                matched = int(
-                    (report["Status"] == "Matched").sum()
+                orders_duplicates = detect_duplicates(
+                    orders_df,
+                    key_column,
+                    "Orders"
                 )
 
-                mismatched = int(
-                    (report["Status"] == "Mismatch").sum()
+                payments_duplicates = detect_duplicates(
+                    payments_df,
+                    key_column,
+                    "Payments"
                 )
 
-                missing_payment = int(
-                    (report["Status"] == "Missing Payment").sum()
-                )
-
-                missing_order = int(
-                    (report["Status"] == "Missing Order").sum()
-                )
-
-                repeated_ids = int(
-                    (duplicate_report["Duplicate_Type"] == "Repeated Order_ID").sum()
-                )
-
-                exact_duplicates = int(
-                    (duplicate_report["Duplicate_Type"] == "Exact Duplicate").sum()
-                )
-
-                summary = pd.DataFrame({
-                    "Metric": [
-                        "Total Comparison Records",
-                        "Matched Records",
-                        "Mismatched Records",
-                        "Missing Payment",
-                        "Missing Order",
-                        "Duplicate Review Entries",
-                        "Exact Duplicate Entries"
+                duplicate_review = pd.concat(
+                    [
+                        orders_duplicates,
+                        payments_duplicates
                     ],
-                    "Count": [
-                        len(report),
+                    ignore_index=True
+                )
+
+                if duplicate_review.empty:
+
+                    duplicate_review = pd.DataFrame(
+                        columns=[
+                            "Source_File",
+                            "Duplicate_Type",
+                            "Record_ID",
+                            "Occurrence_Count",
+                            "Review_Status"
+                        ]
+                    )
+
+                counts = comparison["Status"].value_counts()
+
+                matched = int(counts.get("Matched", 0))
+                mismatched = int(counts.get("Mismatch", 0))
+                missing_payment = int(
+                    counts.get("Missing Payment", 0)
+                )
+                missing_order = int(
+                    counts.get("Missing Order", 0)
+                )
+
+                summary_df = pd.DataFrame({
+                    "Status": [
+                        "Matched",
+                        "Mismatch",
+                        "Missing Payment",
+                        "Missing Order"
+                    ],
+                    "Record_Count": [
                         matched,
                         mismatched,
                         missing_payment,
-                        missing_order,
-                        repeated_ids,
-                        exact_duplicates
+                        missing_order
                     ]
                 })
 
-                excel_report = create_excel_report(
-                    report,
-                    duplicate_report,
-                    summary
+                exceptions_report = comparison[
+                    comparison["Status"] != "Matched"
+                ].copy()
+
+                report_bytes = create_excel_report(
+                    summary_df,
+                    comparison,
+                    exceptions_report,
+                    duplicate_review
                 )
 
-            st.success("Comparison completed successfully!")
+                st.session_state["datamatch_results"] = {
+                    "summary": summary_df,
+                    "comparison": comparison,
+                    "exceptions": exceptions_report,
+                    "duplicates": duplicate_review,
+                    "report": report_bytes
+                }
 
-            # SUMMARY
-            st.header("Comparison Summary")
+                st.success("File comparison completed successfully!")
 
-            metric_columns = st.columns(5)
+            except Exception as error:
 
-            metric_columns[0].metric(
-                "Total Records",
-                len(report)
-            )
-
-            metric_columns[1].metric(
-                "Matched",
-                matched
-            )
-
-            metric_columns[2].metric(
-                "Mismatched",
-                mismatched
-            )
-
-            metric_columns[3].metric(
-                "Missing Payment",
-                missing_payment
-            )
-
-            metric_columns[4].metric(
-                "Missing Order",
-                missing_order
-            )
-
-            # CHART
-            st.subheader("Comparison Chart")
-
-            chart_data = summary.iloc[1:5].set_index("Metric")
-
-            st.bar_chart(chart_data)
-
-            # COMPLETE REPORT
-            st.header("Complete Comparison Report")
-
-            st.dataframe(
-                report,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            # EXCEPTIONS
-            st.header("Exceptions Report")
-
-            exceptions = report[
-                report["Status"] != "Matched"
-            ]
-
-            st.dataframe(
-                exceptions,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            # DUPLICATE REVIEW
-            st.header("Duplicate Review Report")
-
-            if not duplicate_report.empty:
-
-                st.warning(
-                    "Duplicate records need human review. "
-                    "Original records have not been deleted."
+                st.error(
+                    f"Comparison failed: {error}"
                 )
 
-                st.dataframe(
-                    duplicate_report,
-                    use_container_width=True,
-                    hide_index=True
-                )
 
-            else:
+# --------------------------------------------------
+# DISPLAY RESULTS
+# --------------------------------------------------
 
-                st.info("No duplicates were detected.")
+if "datamatch_results" in st.session_state:
 
-            # DOWNLOAD
-            st.header("Download Excel Report")
+    results = st.session_state["datamatch_results"]
 
-            st.download_button(
-                label="Download DataMatch Excel Report",
-                data=excel_report,
-                file_name="DataMatch_Report.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True
-            )
+    summary_df = results["summary"]
+    comparison = results["comparison"]
+    exceptions_report = results["exceptions"]
+    duplicate_review = results["duplicates"]
 
-        except Exception as error:
+    st.divider()
+    st.markdown("## Step 4: Reconciliation Results")
 
-            st.error(
-                "Something went wrong while processing the files."
-            )
-
-            st.exception(error)
-
-else:
-
-    st.info(
-        "Please upload both Orders and Payments files "
-        "to start the comparison."
+    summary_counts = dict(
+        zip(
+            summary_df["Status"],
+            summary_df["Record_Count"]
+        )
     )
 
-    st.caption(
-        "Supported formats: Excel (.xlsx, .xls) and CSV (.csv)"
+    metric1, metric2, metric3, metric4 = st.columns(4)
+
+    metric1.metric(
+        "Matched",
+        summary_counts["Matched"]
     )
+
+    metric2.metric(
+        "Mismatched",
+        summary_counts["Mismatch"]
+    )
+
+    metric3.metric(
+        "Missing Payments",
+        summary_counts["Missing Payment"]
+    )
+
+    metric4.metric(
+        "Missing Orders",
+        summary_counts["Missing Order"]
+    )
+
+    st.markdown("### Comparison Chart")
+
+    chart_data = summary_df.set_index("Status")
+
+    st.bar_chart(chart_data)
+
+    st.markdown("### Complete Comparison Report")
+
+    st.dataframe(
+        comparison,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.markdown("### Exceptions Report")
+
+    if exceptions_report.empty:
+        st.success("No comparison exceptions found.")
+
+    else:
+        st.dataframe(
+            exceptions_report,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.markdown("### Duplicate Review Report")
+
+    if duplicate_review.empty:
+
+        st.success("No duplicate or missing ID issues found.")
+
+    else:
+
+        st.warning(
+            "Records need manual review. Original records have not been deleted."
+        )
+
+        st.dataframe(
+            duplicate_review,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.divider()
+    st.markdown("### Step 5: Download Excel Report")
+
+    st.download_button(
+        label="Download DataMatch Excel Report",
+        data=results["report"],
+        file_name="DataMatch_Reconciliation_Report.xlsx",
+        mime=(
+            "application/vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        ),
+        use_container_width=True
+    )
+
+
+# --------------------------------------------------
+# FOOTER
+# --------------------------------------------------
+
+st.divider()
+
+st.caption(
+    "DataMatch | File Comparison & Reconciliation System"
+)
