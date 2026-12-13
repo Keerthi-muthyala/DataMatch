@@ -5,7 +5,7 @@ import io
 
 st.set_page_config(page_title="DataMatch", layout="wide")
 
-st.title("DataMatch")
+st.title("📊 DataMatch")
 st.caption("Intelligent File Comparison & Reconciliation System")
 
 st.subheader("1. Upload Files")
@@ -73,8 +73,6 @@ if orders_file and payments_file:
             if c != "Order_ID" and c in payments.columns
         ]
 
-        st.subheader("3. Reconciliation")
-
         report = pd.merge(
             orders_clean,
             payments_clean,
@@ -89,82 +87,112 @@ if orders_file and payments_file:
         def get_status(row):
             if row["_merge"] == "left_only":
                 return "Missing Payment"
-
             if row["_merge"] == "right_only":
                 return "Missing Order"
 
             differences = []
 
             for col in compare_columns:
-                order_value = normalize(row[f"{col}_Order"])
-                payment_value = normalize(row[f"{col}_Payment"])
+                a = normalize(row[f"{col}_Order"])
+                b = normalize(row[f"{col}_Payment"])
 
-                if order_value != payment_value:
+                if a != b:
                     differences.append(col)
-
                     mismatch_details.append({
                         "Order_ID": row["Order_ID"],
                         "Mismatched_Column": col,
-                        "Orders_Value": order_value,
-                        "Payments_Value": payment_value
+                        "Orders_Value": a,
+                        "Payments_Value": b
                     })
 
-            if differences:
-                return "Mismatch"
-
-            return "Matched"
+            return "Mismatch" if differences else "Matched"
 
         report["Status"] = report.apply(get_status, axis=1)
         report.drop(columns=["_merge"], inplace=True)
 
-        report["Mismatched_Columns"] = report.apply(
-            lambda row: ", ".join(
-                col for col in compare_columns
-                if row["Status"] == "Mismatch"
-                and normalize(row[f"{col}_Order"]) != normalize(row[f"{col}_Payment"])
-            ),
-            axis=1
-        )
-
         mismatch_report = pd.DataFrame(mismatch_details)
-
-        st.subheader("4. Summary")
+        exceptions = report[report["Status"] != "Matched"]
 
         counts = report["Status"].value_counts()
 
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Matched", int(counts.get("Matched", 0)))
-        c2.metric("Mismatch", int(counts.get("Mismatch", 0)))
-        c3.metric("Missing Payment", int(counts.get("Missing Payment", 0)))
-        c4.metric("Missing Order", int(counts.get("Missing Order", 0)))
+        matched = int(counts.get("Matched", 0))
+        mismatched = int(counts.get("Mismatch", 0))
+        missing_payment = int(counts.get("Missing Payment", 0))
+        missing_order = int(counts.get("Missing Order", 0))
+        duplicate_count = len(duplicate_report)
+        total_processed = len(report) + duplicate_count
+
+        st.divider()
+        st.header("3. Reconciliation Dashboard")
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Total Records Processed", total_processed)
+        c2.metric("Matched", matched)
+        c3.metric("Mismatched", mismatched)
+
+        c4, c5, c6 = st.columns(3)
+        c4.metric("Missing Payment", missing_payment)
+        c5.metric("Missing Order", missing_order)
+        c6.metric("Duplicate Records", duplicate_count)
+
+        chart_data = pd.DataFrame({
+            "Status": [
+                "Matched", "Mismatch",
+                "Missing Payment", "Missing Order",
+                "Duplicate Review"
+            ],
+            "Records": [
+                matched, mismatched, missing_payment,
+                missing_order, duplicate_count
+            ]
+        })
+
+        st.subheader("4. Status Distribution")
+        st.bar_chart(chart_data.set_index("Status"))
 
         st.subheader("5. Complete Comparison Report")
         st.dataframe(report, use_container_width=True)
 
         st.subheader("6. Detailed Mismatch Analysis")
-
         if mismatch_report.empty:
             st.success("No mismatches found!")
         else:
-            st.warning(f"{len(mismatch_report)} column-level differences found.")
             st.dataframe(mismatch_report, use_container_width=True)
 
         st.subheader("7. Exceptions Report")
-        exceptions = report[report["Status"] != "Matched"]
         st.dataframe(exceptions, use_container_width=True)
 
-        st.subheader("8. Download Report")
+        st.subheader("8. Duplicate Review Report")
+        st.dataframe(duplicate_report, use_container_width=True)
+
+        st.subheader("9. Download Excel Report")
+
+        summary = pd.DataFrame({
+            "Metric": [
+                "Total Records Processed",
+                "Matched",
+                "Mismatched",
+                "Missing Payment",
+                "Missing Order",
+                "Duplicate Records"
+            ],
+            "Count": [
+                total_processed, matched, mismatched,
+                missing_payment, missing_order, duplicate_count
+            ]
+        })
 
         output = io.BytesIO()
 
         with pd.ExcelWriter(output, engine="openpyxl") as writer:
+            summary.to_excel(writer, sheet_name="Summary", index=False)
             report.to_excel(writer, sheet_name="Complete Report", index=False)
             exceptions.to_excel(writer, sheet_name="Exceptions", index=False)
-            duplicate_report.to_excel(writer, sheet_name="Duplicate Review", index=False)
             mismatch_report.to_excel(writer, sheet_name="Mismatch Details", index=False)
+            duplicate_report.to_excel(writer, sheet_name="Duplicate Review", index=False)
 
         st.download_button(
-            "Download DataMatch Excel Report",
+            "📥 Download DataMatch Excel Report",
             data=output.getvalue(),
             file_name="DataMatch_Report.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -174,4 +202,4 @@ if orders_file and payments_file:
         st.error(f"Error: {e}")
 
 else:
-    st.info("Upload both files to begin reconciliation.")
+    st.info("Upload both Orders and Payments files to begin.")
