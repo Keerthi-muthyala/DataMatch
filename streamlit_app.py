@@ -3,27 +3,18 @@ import streamlit as st
 import pandas as pd
 import io
 
-st.set_page_config(
-    page_title="DataMatch",
-    page_icon="📊",
-    layout="wide"
-)
+st.set_page_config(page_title="DataMatch", layout="wide")
 
 st.title("DataMatch")
 st.caption("Intelligent File Comparison & Reconciliation System")
 
-st.subheader("1. Upload your files")
+st.subheader("1. Upload Files")
 
 orders_file = st.file_uploader(
-    "Upload Orders file",
-    type=["csv", "xlsx"],
-    key="orders"
+    "Upload Orders file", type=["csv", "xlsx"]
 )
-
 payments_file = st.file_uploader(
-    "Upload Payments file",
-    type=["csv", "xlsx"],
-    key="payments"
+    "Upload Payments file", type=["csv", "xlsx"]
 )
 
 
@@ -42,70 +33,85 @@ def normalize(value):
 
 
 if orders_file and payments_file:
-
     try:
-        orders_df = read_file(orders_file)
-        payments_df = read_file(payments_file)
+        orders = read_file(orders_file)
+        payments = read_file(payments_file)
 
         st.success("Both files loaded successfully!")
 
-        st.subheader("2. File Preview")
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-            st.write("Orders")
-            st.dataframe(orders_df.head())
-
-        with col2:
-            st.write("Payments")
-            st.dataframe(payments_df.head())
-
-        if "Order_ID" not in orders_df.columns:
-            st.error("Order_ID column is missing from Orders.")
+        if "Order_ID" not in orders.columns or "Order_ID" not in payments.columns:
+            st.error("Order_ID must exist in both files.")
             st.stop()
 
-        if "Order_ID" not in payments_df.columns:
-            st.error("Order_ID column is missing from Payments.")
-            st.stop()
+        st.subheader("2. Duplicate Detection")
 
-        compare_columns = [
-            col for col in orders_df.columns
-            if col != "Order_ID" and col in payments_df.columns
-        ]
+        orders["Order_ID"] = orders["Order_ID"].astype("string").str.strip()
+        payments["Order_ID"] = payments["Order_ID"].astype("string").str.strip()
 
-        if not compare_columns:
-            st.error("No common columns available for comparison.")
-            st.stop()
+        orders_dup = orders[
+            orders.duplicated("Order_ID", keep=False)
+        ].copy()
 
-        if orders_df["Order_ID"].isna().any():
-            st.error("Orders contains empty Order_ID values.")
-            st.stop()
+        payments_dup = payments[
+            payments.duplicated("Order_ID", keep=False)
+        ].copy()
 
-        if payments_df["Order_ID"].isna().any():
-            st.error("Payments contains empty Order_ID values.")
-            st.stop()
+        orders_dup["Source"] = "Orders"
+        payments_dup["Source"] = "Payments"
 
-        if orders_df["Order_ID"].duplicated().any():
-            st.error("Duplicate Order_ID values found in Orders. Review duplicates before comparison.")
-            st.stop()
+        orders_dup["Occurrence_Count"] = orders_dup.groupby(
+            "Order_ID"
+        )["Order_ID"].transform("size")
 
-        if payments_df["Order_ID"].duplicated().any():
-            st.error("Duplicate Order_ID values found in Payments. Review duplicates before comparison.")
-            st.stop()
+        payments_dup["Occurrence_Count"] = payments_dup.groupby(
+            "Order_ID"
+        )["Order_ID"].transform("size")
+
+        orders_dup["Review_Status"] = "Needs Review"
+        payments_dup["Review_Status"] = "Needs Review"
+
+        duplicate_report = pd.concat(
+            [orders_dup, payments_dup],
+            ignore_index=True,
+            sort=False
+        )
+
+        if duplicate_report.empty:
+            st.success("No duplicate Order IDs found!")
+        else:
+            st.warning(
+                f"{len(duplicate_report)} duplicate records need review."
+            )
+            st.dataframe(
+                duplicate_report,
+                use_container_width=True
+            )
 
         st.subheader("3. Reconciliation")
 
+        orders_clean = orders.drop_duplicates(
+            "Order_ID", keep=False
+        ).copy()
+
+        payments_clean = payments.drop_duplicates(
+            "Order_ID", keep=False
+        ).copy()
+
+        compare_columns = [
+            c for c in orders.columns
+            if c != "Order_ID" and c in payments.columns
+        ]
+
         report = pd.merge(
-            orders_df,
-            payments_df,
+            orders_clean,
+            payments_clean,
             on="Order_ID",
             how="outer",
             suffixes=("_Order", "_Payment"),
             indicator=True
         )
 
-        def check_status(row):
+        def get_status(row):
             if row["_merge"] == "left_only":
                 return "Missing Payment"
 
@@ -113,66 +119,50 @@ if orders_file and payments_file:
                 return "Missing Order"
 
             for col in compare_columns:
-                order_value = normalize(row[f"{col}_Order"])
-                payment_value = normalize(row[f"{col}_Payment"])
+                a = normalize(row[f"{col}_Order"])
+                b = normalize(row[f"{col}_Payment"])
 
-                if order_value != payment_value:
+                if a != b:
                     return "Mismatch"
 
             return "Matched"
 
-        report["Status"] = report.apply(check_status, axis=1)
+        report["Status"] = report.apply(get_status, axis=1)
         report.drop(columns=["_merge"], inplace=True)
 
-        matched = (report["Status"] == "Matched").sum()
-        mismatched = (report["Status"] == "Mismatch").sum()
-        missing_payment = (report["Status"] == "Missing Payment").sum()
-        missing_order = (report["Status"] == "Missing Order").sum()
+        st.subheader("4. Summary")
 
-        st.subheader("4. Reconciliation Summary")
+        counts = report["Status"].value_counts()
 
-        a, b, c, d = st.columns(4)
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Matched", int(counts.get("Matched", 0)))
+        c2.metric("Mismatch", int(counts.get("Mismatch", 0)))
+        c3.metric("Missing Payment", int(counts.get("Missing Payment", 0)))
+        c4.metric("Missing Order", int(counts.get("Missing Order", 0)))
 
-        a.metric("Matched", int(matched))
-        b.metric("Mismatched", int(mismatched))
-        c.metric("Missing Payment", int(missing_payment))
-        d.metric("Missing Order", int(missing_order))
-
-        st.subheader("5. Complete Comparison Report")
+        st.subheader("5. Complete Report")
         st.dataframe(report, use_container_width=True)
 
         st.subheader("6. Exceptions Report")
-
-        exceptions = report[
-            report["Status"] != "Matched"
-        ]
-
+        exceptions = report[report["Status"] != "Matched"]
         st.dataframe(exceptions, use_container_width=True)
 
         output = io.BytesIO()
 
         with pd.ExcelWriter(output, engine="openpyxl") as writer:
-            report.to_excel(
-                writer,
-                sheet_name="Complete Report",
-                index=False
-            )
-
-            exceptions.to_excel(
-                writer,
-                sheet_name="Exceptions Report",
-                index=False
-            )
+            report.to_excel(writer, sheet_name="Complete Report", index=False)
+            exceptions.to_excel(writer, sheet_name="Exceptions Report", index=False)
+            duplicate_report.to_excel(writer, sheet_name="Duplicate Review", index=False)
 
         st.download_button(
-            label="Download Reconciliation Report",
+            "Download Complete DataMatch Report",
             data=output.getvalue(),
             file_name="DataMatch_Report.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
 
-    except Exception as error:
-        st.error(f"An error occurred: {error}")
+    except Exception as e:
+        st.error(f"Error: {e}")
 
 else:
-    st.info("Please upload both Orders and Payments files to begin.")
+    st.info("Upload both files to start reconciliation.")
