@@ -1,36 +1,41 @@
-DataMatch – Universal File Comparison & Reconciliation System
+# DataMatch – Universal File Comparison & Reconciliation System
 
-DataMatch is a Python-based application that compares two Excel or CSV files and identifies matching records, mismatches, missing records, and duplicates.
+DataMatch is a Python-based application for comparing two Excel or CSV files and identifying matching records, mismatches, missing records, and duplicate keys. It helps make data reconciliation easier by bringing comparison results and review items into one place.
 
-Features
+**Live Demo:** https://datamatch-reconciliation.streamlit.app  
+**GitHub Repository:** https://github.com/Keerthi-muthyala/DataMatch
 
-- Upload two Excel or CSV files.
-- Preview uploaded files before comparison.
-- Select matching columns independently from each file.
-- Automatically identify common columns for comparison.
-- Detect matched and mismatched records.
-- Identify records missing from either file.
-- Detect duplicate matching keys for manual review.
-- Display reconciliation metrics through an interactive dashboard.
-- Generate downloadable, formatted Excel reports.
+## Features
 
-Technologies Used
+- Upload two Excel (`.xlsx` or `.xls`) or CSV (`.csv`) files.
+- Preview both files before comparison.
+- Select matching key columns independently from each file.
+- Automatically compare common columns with matching names.
+- Identify matched and mismatched records.
+- Find records missing from either file.
+- Detect duplicate matching keys and flag them for manual review.
+- View reconciliation metrics in an interactive dashboard.
+- Download a formatted Excel reconciliation report.
+- Keep the original uploaded files unchanged.
+
+## Technologies Used
 
 - Python
 - Pandas
 - Streamlit
 - OpenPyXL
+- xlrd (for legacy `.xls` files)
 
-How It Works
+## How It Works
 
 1. Upload two Excel or CSV files.
 2. Preview both datasets.
-3. Select the matching column in each file.
-4. Click Compare Files.
-5. Review the dashboard and detailed reports.
+3. Select the matching key column in each file.
+4. Click **Compare Files**.
+5. Review the dashboard and detailed comparison results.
 6. Download the Excel reconciliation report.
 
-Excel Report
+## Excel Report
 
 The generated workbook contains five sheets:
 
@@ -40,29 +45,32 @@ The generated workbook contains five sheets:
 4. Mismatch Details
 5. Duplicate Review
 
-Run Locally
+## Run Locally
 
-Install the dependencies:
+Install the project dependencies:
 
+```bash
 pip install -r requirements.txt
+```
 
-Start the application:
+Start the Streamlit application:
 
+```bash
 streamlit run streamlit_app.py
+```
 
-Important Notes
+## Important Notes
 
 - Excel files are read from their first worksheet.
-- Other columns are compared when their names match in both files.
+- Additional columns are compared when their names match in both files.
 - Duplicate matching keys are excluded from automatic comparison and flagged for manual review.
 - Original uploaded files are not modified.
 
-Deployment
+## Deployment
 
-Deployed using Streamlit Community Cloud.
+The application is deployed using Streamlit Community Cloud.
 
-Author
+## Author
 
-Muthyala Keerthi
-
+**Muthyala Keerthi**  
 GitHub: https://github.com/Keerthi-muthyala
