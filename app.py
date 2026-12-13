@@ -11,6 +11,8 @@ from openpyxl.chart import BarChart, Reference
 # --------------------------------------------------
 # PAGE CONFIGURATION
 # --------------------------------------------------
+st.title("DataMatch - Main App")
+st.success("app.py is executing!")
 
 st.set_page_config(
     page_title="DataMatch | File Reconciliation",
