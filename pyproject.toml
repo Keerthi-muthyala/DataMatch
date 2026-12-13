@@ -1,11 +1,13 @@
 [project]
-name = "blank-app-template"
+name = "datamatch"
 version = "0.1.0"
-description = "A simple Streamlit app template."
+description = "DataMatch File Comparison and Reconciliation System"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 dependencies = [
     "streamlit>=1.61.1",
+    "pandas",
+    "openpyxl",
 ]
 
 [tool.uv]
