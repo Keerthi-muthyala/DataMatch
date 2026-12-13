@@ -295,4 +295,4 @@ if st.button("🔍 Compare Files", type="primary"):
             )
 
         except Exception as error:
-            st.error(f"Error: {error}")k
+            st.error(f"Error: {error}")
