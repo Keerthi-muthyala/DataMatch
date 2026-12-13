@@ -874,7 +874,9 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-st.download_button(
-    label="Download Excel Report",
-    data=excel_data,
-                file_name="DataMatch_Reconciliation_Report.xlsx",
+        st.download_button(
+            label="Download Excel Report",
+            data=excel_data,
+            file_name="DataMatch_Reconciliation_Report.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
