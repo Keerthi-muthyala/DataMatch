@@ -2,25 +2,25 @@
 import streamlit as st
 import pandas as pd
 import io
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+
+from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
 
-# ==========================================================
-# PAGE CONFIGURATION
-# ==========================================================
+# =====================================================
+# 1. PAGE CONFIGURATION
+# =====================================================
 
 st.set_page_config(
     page_title="DataMatch | Reconciliation System",
     page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="collapsed"
+    layout="wide"
 )
 
 
-# ==========================================================
-# PROFESSIONAL LIGHT THEME
-# ==========================================================
+# =====================================================
+# 2. PROFESSIONAL LIGHT THEME
+# =====================================================
 
 st.markdown("""
 <style>
@@ -35,22 +35,20 @@ st.markdown("""
 }
 
 .block-container {
+    max-width: 1250px;
     padding-top: 2rem;
     padding-bottom: 3rem;
-    max-width: 1250px;
 }
 
 .main-title {
     color: #15345B;
-    font-size: 35px;
+    font-size: 36px;
     font-weight: 800;
-    margin-bottom: 0px;
 }
 
 .subtitle {
     color: #64748B;
     font-size: 15px;
-    margin-top: 5px;
 }
 
 .section-title {
@@ -65,9 +63,9 @@ st.markdown("""
     background-color: #FFFFFF;
     border: 1px solid #E1EAF4;
     border-radius: 12px;
-    padding: 19px 15px;
-    box-shadow: 0 3px 12px rgba(24, 55, 90, 0.05);
-    min-height: 112px;
+    padding: 20px;
+    min-height: 110px;
+    box-shadow: 0 3px 12px rgba(24,55,90,0.05);
 }
 
 .metric-label {
@@ -80,7 +78,7 @@ st.markdown("""
     color: #15345B;
     font-size: 29px;
     font-weight: 800;
-    margin-top: 7px;
+    margin-top: 8px;
 }
 
 .info-card {
@@ -88,23 +86,14 @@ st.markdown("""
     border: 1px solid #E1EAF4;
     border-radius: 12px;
     padding: 18px;
-    margin-bottom: 12px;
-}
-
-div[data-testid="stFileUploader"] {
-    background-color: #FFFFFF;
-    border: 1px dashed #A9C5E5;
-    border-radius: 12px;
-    padding: 12px;
 }
 
 .stButton > button {
     background-color: #1D5FA7;
     color: white;
-    border: none;
     border-radius: 8px;
+    border: none;
     font-weight: 600;
-    padding: 10px 22px;
 }
 
 .stButton > button:hover {
@@ -115,8 +104,8 @@ div[data-testid="stFileUploader"] {
 .stDownloadButton > button {
     background-color: #167A63;
     color: white;
-    border: none;
     border-radius: 8px;
+    border: none;
     font-weight: 600;
 }
 
@@ -125,29 +114,29 @@ div[data-testid="stFileUploader"] {
     color: white;
 }
 
-div[data-testid="stDataFrame"] {
-    background-color: white;
-    border-radius: 10px;
-}
-
-hr {
-    border-color: #E1EAF4;
+div[data-testid="stFileUploader"] {
+    background-color: #FFFFFF;
+    border: 1px dashed #A9C5E5;
+    border-radius: 12px;
+    padding: 12px;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 
-# ==========================================================
-# HEADER
-# ==========================================================
+# =====================================================
+# 3. HEADER
+# =====================================================
 
 st.markdown("""
-<div style="background-color:#FFFFFF;
-            padding:25px;
-            border:1px solid #E1EAF4;
-            border-radius:14px;
-            margin-bottom:25px;">
+<div style="
+    background-color:#FFFFFF;
+    padding:25px;
+    border:1px solid #E1EAF4;
+    border-radius:14px;
+    margin-bottom:25px;
+">
 
     <div class="main-title">📊 DataMatch</div>
 
@@ -155,22 +144,22 @@ st.markdown("""
         Intelligent File Comparison & Reconciliation System
     </div>
 
-    <div style="margin-top:15px;
-                color:#1D5FA7;
-                font-size:13px;
-                font-weight:600;">
-        DATA VALIDATION &nbsp; | &nbsp;
-        RECONCILIATION &nbsp; | &nbsp;
-        EXCEPTION REPORTING
+    <div style="
+        margin-top:15px;
+        color:#1D5FA7;
+        font-size:13px;
+        font-weight:600;
+    ">
+        DATA VALIDATION | RECONCILIATION | EXCEPTION REPORTING
     </div>
 
 </div>
 """, unsafe_allow_html=True)
 
 
-# ==========================================================
-# HELPER FUNCTIONS
-# ==========================================================
+# =====================================================
+# 4. HELPER FUNCTIONS
+# =====================================================
 
 def read_file(uploaded_file):
 
@@ -183,7 +172,7 @@ def read_file(uploaded_file):
         if file_name.endswith(".csv"):
             return pd.read_csv(uploaded_file)
 
-        elif file_name.endswith(".xlsx") or file_name.endswith(".xls"):
+        elif file_name.endswith((".xlsx", ".xls")):
             return pd.read_excel(uploaded_file)
 
         else:
@@ -225,7 +214,6 @@ def format_excel(dataframes):
 
             worksheet = writer.sheets[sheet_name]
 
-            # Header formatting
             header_fill = PatternFill(
                 fill_type="solid",
                 fgColor="17365D"
@@ -244,17 +232,13 @@ def format_excel(dataframes):
                     vertical="center"
                 )
 
-            # Freeze header row
             worksheet.freeze_panes = "A2"
+            worksheet.auto_filter.ref = worksheet.dimensions
 
-            # Add filters
-            if worksheet.max_row >= 1:
-                worksheet.auto_filter.ref = worksheet.dimensions
-
-            # Auto-size columns
             for column_cells in worksheet.columns:
 
                 max_length = 0
+
                 column_letter = get_column_letter(
                     column_cells[0].column
                 )
@@ -271,7 +255,6 @@ def format_excel(dataframes):
                     column_letter
                 ].width = min(max_length + 4, 40)
 
-            # Highlight non-matched records
             headers = [
                 cell.value for cell in worksheet[1]
             ]
@@ -290,13 +273,11 @@ def format_excel(dataframes):
                     if status and status != "Matched":
 
                         for cell in worksheet[row]:
-
                             cell.fill = PatternFill(
                                 fill_type="solid",
                                 fgColor="FFF2CC"
                             )
 
-            # Highlight duplicate review records
             if "Review_Status" in headers:
 
                 review_column = headers.index(
@@ -305,15 +286,14 @@ def format_excel(dataframes):
 
                 for row in range(2, worksheet.max_row + 1):
 
-                    status = worksheet.cell(
+                    review_status = worksheet.cell(
                         row=row,
                         column=review_column
                     ).value
 
-                    if status == "Needs Review":
+                    if review_status == "Needs Review":
 
                         for cell in worksheet[row]:
-
                             cell.fill = PatternFill(
                                 fill_type="solid",
                                 fgColor="FCE4D6"
@@ -324,9 +304,9 @@ def format_excel(dataframes):
     return output.getvalue()
 
 
-# ==========================================================
-# FILE UPLOAD SECTION
-# ==========================================================
+# =====================================================
+# 5. FILE UPLOAD
+# =====================================================
 
 st.markdown(
     '<div class="section-title">1. Upload Files</div>',
@@ -356,20 +336,15 @@ with col2:
     )
 
 
-# ==========================================================
-# COMPARISON PROCESS
-# ==========================================================
+# =====================================================
+# 6. RUN RECONCILIATION
+# =====================================================
 
-if st.button(
-    "Run Reconciliation",
-    use_container_width=True
-):
+if st.button("Run Reconciliation", use_container_width=True):
 
     if orders_file is None or payments_file is None:
 
-        st.warning(
-            "Please upload both Orders and Payments files."
-        )
+        st.warning("Please upload both files.")
 
     else:
 
@@ -380,61 +355,51 @@ if st.button(
 
             if orders.empty or payments.empty:
 
-                st.error(
-                    "One or both uploaded files contain no records."
-                )
-
+                st.error("One or both files contain no records.")
                 st.stop()
 
             if "Order_ID" not in orders.columns:
 
-                st.error(
-                    "Order_ID column is missing in Orders file."
-                )
-
+                st.error("Order_ID column missing in Orders file.")
                 st.stop()
 
             if "Order_ID" not in payments.columns:
 
-                st.error(
-                    "Order_ID column is missing in Payments file."
-                )
-
+                st.error("Order_ID column missing in Payments file.")
                 st.stop()
 
-            # Work on copies; original uploaded files stay unchanged
             orders = orders.copy()
             payments = payments.copy()
 
-            # Normalize the key so numeric and text IDs can match
+            # Normalize identifiers
             orders["Order_ID"] = (
-                orders["Order_ID"]
-                .astype("string")
-                .str.strip()
+                orders["Order_ID"].astype("string").str.strip()
             )
 
             payments["Order_ID"] = (
-                payments["Order_ID"]
-                .astype("string")
-                .str.strip()
+                payments["Order_ID"].astype("string").str.strip()
             )
 
-            # Reject blank identifiers
-            if (
-                orders["Order_ID"].isna().any()
-                or payments["Order_ID"].isna().any()
-                or orders["Order_ID"].eq("").any()
-                or payments["Order_ID"].eq("").any()
-            ):
+            # Validate identifiers
+            invalid_orders = (
+                orders["Order_ID"].isna()
+                | orders["Order_ID"].eq("")
+            )
+
+            invalid_payments = (
+                payments["Order_ID"].isna()
+                | payments["Order_ID"].eq("")
+            )
+
+            if invalid_orders.any() or invalid_payments.any():
 
                 st.error(
-                    "Blank Order_ID values were found. "
-                    "Please correct the files and upload again."
+                    "Blank Order_ID values found. "
+                    "Please correct the uploaded files."
                 )
-
                 st.stop()
 
-            # Identify common non-key columns
+            # Common columns excluding identifier
             common_columns = [
                 column
                 for column in orders.columns
@@ -442,16 +407,9 @@ if st.button(
                 and column != "Order_ID"
             ]
 
-            if not common_columns:
-
-                st.warning(
-                    "No common columns were found for comparison "
-                    "besides Order_ID."
-                )
-
-            # ==================================================
-            # DUPLICATE DETECTION
-            # ==================================================
+            # =================================================
+            # 7. DUPLICATE DETECTION
+            # =================================================
 
             orders_duplicate_mask = orders[
                 "Order_ID"
@@ -475,37 +433,29 @@ if st.button(
 
                 orders_duplicates["Source"] = "Orders"
 
-                orders_duplicates[
-                    "Occurrence_Count"
-                ] = orders_duplicates.groupby(
-                    "Order_ID"
-                )["Order_ID"].transform("size")
-
-                orders_duplicates[
-                    "Review_Status"
-                ] = "Needs Review"
-
-                duplicate_reports.append(
-                    orders_duplicates
+                orders_duplicates["Occurrence_Count"] = (
+                    orders_duplicates.groupby(
+                        "Order_ID"
+                    )["Order_ID"].transform("size")
                 )
+
+                orders_duplicates["Review_Status"] = "Needs Review"
+
+                duplicate_reports.append(orders_duplicates)
 
             if not payments_duplicates.empty:
 
                 payments_duplicates["Source"] = "Payments"
 
-                payments_duplicates[
-                    "Occurrence_Count"
-                ] = payments_duplicates.groupby(
-                    "Order_ID"
-                )["Order_ID"].transform("size")
-
-                payments_duplicates[
-                    "Review_Status"
-                ] = "Needs Review"
-
-                duplicate_reports.append(
-                    payments_duplicates
+                payments_duplicates["Occurrence_Count"] = (
+                    payments_duplicates.groupby(
+                        "Order_ID"
+                    )["Order_ID"].transform("size")
                 )
+
+                payments_duplicates["Review_Status"] = "Needs Review"
+
+                duplicate_reports.append(payments_duplicates)
 
             if duplicate_reports:
 
@@ -532,8 +482,7 @@ if st.button(
                     ]
                 )
 
-            # Exclude all repeated IDs from comparison
-            # so ambiguous records are manually reviewed
+            # Exclude duplicate IDs from comparison
             orders_clean = orders[
                 ~orders_duplicate_mask
             ].copy()
@@ -542,9 +491,9 @@ if st.button(
                 ~payments_duplicate_mask
             ].copy()
 
-            # ==================================================
-            # RECONCILIATION ENGINE
-            # ==================================================
+            # =================================================
+            # 8. RECONCILIATION ENGINE
+            # =================================================
 
             report = pd.merge(
                 orders_clean,
@@ -555,40 +504,25 @@ if st.button(
                 indicator=True
             )
 
-            mismatch_columns = []
-
-            for column in common_columns:
-
-                order_column = column + "_Order"
-                payment_column = column + "_Payment"
-
-                report[order_column] = report[
-                    order_column
-                ].astype(object)
-
-                report[payment_column] = report[
-                    payment_column
-                ].astype(object)
-
-                mismatch_columns.append(column)
-
-            detailed_mismatches = []
-
             statuses = []
+            mismatch_lists = []
+            detailed_mismatches = []
 
             for _, row in report.iterrows():
 
                 if row["_merge"] == "left_only":
 
                     statuses.append("Missing Payment")
+                    mismatch_lists.append([])
                     continue
 
-                elif row["_merge"] == "right_only":
+                if row["_merge"] == "right_only":
 
                     statuses.append("Missing Order")
+                    mismatch_lists.append([])
                     continue
 
-                mismatches = []
+                current_mismatches = []
 
                 for column in common_columns:
 
@@ -602,7 +536,7 @@ if st.button(
 
                     if order_value != payment_value:
 
-                        mismatches.append(column)
+                        current_mismatches.append(column)
 
                         detailed_mismatches.append({
                             "Order_ID": row["Order_ID"],
@@ -611,23 +545,14 @@ if st.button(
                             "Payments_Value": payment_value
                         })
 
-                if mismatches:
+                mismatch_lists.append(current_mismatches)
 
+                if current_mismatches:
                     statuses.append("Mismatch")
-
                 else:
-
                     statuses.append("Matched")
 
-            report["Mismatched_Columns"] = [
-                [
-                    item["Mismatched_Column"]
-                    for item in detailed_mismatches
-                    if item["Order_ID"] == order_id
-                ]
-                for order_id in report["Order_ID"]
-            ]
-
+            report["Mismatched_Columns"] = mismatch_lists
             report["Status"] = statuses
 
             report.drop(
@@ -635,17 +560,10 @@ if st.button(
                 inplace=True
             )
 
-            # Put important columns in a clear order
             report = report[
                 ["Order_ID"]
-                + [
-                    column + "_Order"
-                    for column in common_columns
-                ]
-                + [
-                    column + "_Payment"
-                    for column in common_columns
-                ]
+                + [column + "_Order" for column in common_columns]
+                + [column + "_Payment" for column in common_columns]
                 + ["Mismatched_Columns", "Status"]
             ]
 
@@ -663,9 +581,9 @@ if st.button(
                 report["Status"] != "Matched"
             ].copy()
 
-            # ==================================================
-            # SUMMARY
-            # ==================================================
+            # =================================================
+            # 9. SUMMARY COUNTS
+            # =================================================
 
             matched_count = int(
                 (report["Status"] == "Matched").sum()
@@ -685,9 +603,7 @@ if st.button(
 
             duplicate_count = len(duplicate_report)
 
-            total_processed = (
-                len(report) + duplicate_count
-            )
+            total_processed = len(report) + duplicate_count
 
             summary = pd.DataFrame({
                 "Metric": [
@@ -708,9 +624,9 @@ if st.button(
                 ]
             })
 
-            # ==================================================
-            # DASHBOARD
-            # ==================================================
+            # =================================================
+            # 10. DASHBOARD
+            # =================================================
 
             st.markdown("---")
 
@@ -739,20 +655,16 @@ if st.button(
                     st.markdown(
                         f"""
                         <div class="metric-card">
-                            <div class="metric-label">
-                                {label}
-                            </div>
-                            <div class="metric-value">
-                                {value:,}
-                            </div>
+                            <div class="metric-label">{label}</div>
+                            <div class="metric-value">{value:,}</div>
                         </div>
                         """,
                         unsafe_allow_html=True
                     )
 
-            # ==================================================
-            # CHART
-            # ==================================================
+            # =================================================
+            # 11. CHART
+            # =================================================
 
             st.markdown(
                 '<div class="section-title">'
@@ -762,18 +674,89 @@ if st.button(
             )
 
             chart_data = pd.DataFrame({
-    "Status": [
-        "Matched",
-        "Mismatch",
-        "Missing Payment",
-        "Missing Order",
-        "Duplicates"
-    ],
-    "Records": [
-        matched_count,
-        mismatch_count,
-        missing_payment_count,
-        missing_order_count,
-        duplicate_count
-    ]
-})
+                "Status": [
+                    "Matched",
+                    "Mismatch",
+                    "Missing Payment",
+                    "Missing Order",
+                    "Duplicates"
+                ],
+                "Records": [
+                    matched_count,
+                    mismatch_count,
+                    missing_payment_count,
+                    missing_order_count,
+                    duplicate_count
+                ]
+            })
+
+            st.bar_chart(
+                chart_data.set_index("Status")
+            )
+
+            # =================================================
+            # 12. COMPLETE COMPARISON REPORT
+            # =================================================
+
+            st.markdown(
+                '<div class="section-title">'
+                '4. Complete Comparison Report'
+                '</div>',
+                unsafe_allow_html=True
+            )
+
+            st.dataframe(
+                report,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            # =================================================
+            # 13. MISMATCH ANALYSIS
+            # =================================================
+
+            st.markdown(
+                '<div class="section-title">'
+                '5. Detailed Mismatch Analysis'
+                '</div>',
+                unsafe_allow_html=True
+            )
+
+            if mismatch_report.empty:
+
+                st.success("No mismatches found.")
+
+            else:
+
+                st.dataframe(
+                    mismatch_report,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+            # =================================================
+            # 14. EXCEPTIONS REPORT
+            # =================================================
+
+            st.markdown(
+                '<div class="section-title">'
+                '6. Exceptions Report'
+                '</div>',
+                unsafe_allow_html=True
+            )
+
+            if exceptions_report.empty:
+
+                st.success("No exceptions found.")
+
+            else:
+
+                st.dataframe(
+                    exceptions_report,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+            # =================================================
+            # 15. DUPLICATE REVIEW
+            # =====================
