@@ -1,401 +1,266 @@
 
-import streamlit as st
-import pandas as pd
 import io
-
+import pandas as pd
+import streamlit as st
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
-
-# =========================================================
-# 1. PAGE CONFIGURATION
-# =========================================================
-
+# ---------------------------------------------------------
+# PAGE SETUP AND DESIGN
+# ---------------------------------------------------------
 st.set_page_config(
-    page_title="DataMatch | Reconciliation System",
+    page_title="DataMatch | Reconciliation",
     page_icon="📊",
     layout="wide"
 )
 
-
-# =========================================================
-# 2. PROFESSIONAL LIGHT THEME
-# =========================================================
-
 st.markdown("""
 <style>
-
-.stApp {
-    background-color: #F5F8FC;
-    color: #243247;
-}
-
-[data-testid="stHeader"] {
-    background-color: #FFFFFF;
-}
-
-.block-container {
-    max-width: 1250px;
-    padding-top: 2rem;
-    padding-bottom: 3rem;
-}
-
-.main-title {
-    color: #15345B;
-    font-size: 36px;
-    font-weight: 800;
-}
-
-.subtitle {
-    color: #64748B;
-    font-size: 15px;
-}
-
+.stApp { background-color: #F7F9FC; color: #172B4D; }
+.block-container { padding-top: 2rem; }
+.main-title { color: #17365D; font-size: 34px; font-weight: 800; }
+.subtitle { color: #64748B; font-size: 16px; margin-bottom: 8px; }
 .section-title {
-    color: #15345B;
-    font-size: 21px;
-    font-weight: 700;
-    margin-top: 22px;
-    margin-bottom: 12px;
+    color: #17365D; font-size: 20px; font-weight: 700;
+    border-bottom: 2px solid #DCE7F5; padding-bottom: 8px;
+    margin-top: 22px; margin-bottom: 12px;
 }
-
-.metric-card {
-    background-color: #FFFFFF;
-    border: 1px solid #E1EAF4;
-    border-radius: 12px;
-    padding: 20px;
-    min-height: 110px;
-    box-shadow: 0 3px 12px rgba(24,55,90,0.05);
-}
-
-.metric-label {
-    color: #64748B;
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.metric-value {
-    color: #15345B;
-    font-size: 29px;
-    font-weight: 800;
-    margin-top: 8px;
-}
-
 .info-card {
-    background-color: #FFFFFF;
-    border: 1px solid #E1EAF4;
-    border-radius: 12px;
-    padding: 18px;
+    background: #FFFFFF; border: 1px solid #DCE7F5;
+    border-radius: 10px; padding: 16px; margin: 10px 0;
 }
-
-.stButton > button {
-    background-color: #1D5FA7;
-    color: white;
-    border-radius: 8px;
-    border: none;
-    font-weight: 600;
+div[data-testid="stMetric"] {
+    background: #FFFFFF; border: 1px solid #DCE7F5;
+    padding: 14px; border-radius: 10px;
 }
-
-.stButton > button:hover {
-    background-color: #164B85;
-    color: white;
-}
-
-.stDownloadButton > button {
-    background-color: #167A63;
-    color: white;
-    border-radius: 8px;
-    border: none;
-    font-weight: 600;
-}
-
-.stDownloadButton > button:hover {
-    background-color: #10634F;
-    color: white;
-}
-
-div[data-testid="stFileUploader"] {
-    background-color: #FFFFFF;
-    border: 1px dashed #A9C5E5;
-    border-radius: 12px;
-    padding: 12px;
-}
-
 </style>
 """, unsafe_allow_html=True)
 
+st.markdown(
+    '<div class="main-title">📊 DataMatch</div>',
+    unsafe_allow_html=True
+)
 
-# =========================================================
-# 3. HELPER FUNCTIONS
-# =========================================================
+st.markdown(
+    '<div class="subtitle">Intelligent File Comparison & Reconciliation System</div>',
+    unsafe_allow_html=True
+)
 
-def read_file(uploaded_file):
+st.markdown(
+    '<div style="color:#1D5FA7;font-size:13px;font-weight:600;">'
+    'DATA VALIDATION | RECONCILIATION | EXCEPTION REPORTING</div>',
+    unsafe_allow_html=True
+)
 
-    try:
+# ---------------------------------------------------------
+# HELPER FUNCTIONS
+# ---------------------------------------------------------
 
-        uploaded_file.seek(0)
-        filename = uploaded_file.name.lower()
+def read_uploaded_file(uploaded_file):
+    file_name = uploaded_file.name.lower()
 
-        if filename.endswith(".csv"):
-            return pd.read_csv(uploaded_file)
+    if file_name.endswith(".csv"):
+        return pd.read_csv(uploaded_file)
 
-        if filename.endswith((".xlsx", ".xls")):
-            return pd.read_excel(uploaded_file)
+    if file_name.endswith((".xlsx", ".xls")):
+        return pd.read_excel(uploaded_file)
 
-        raise ValueError("Unsupported file format.")
-
-    except Exception as error:
-
-        st.error(
-            f"Could not read {uploaded_file.name}: {error}"
-        )
-
-        st.stop()
-
-
-def normalize(value):
-
-    if pd.isna(value):
-        return None
-
-    if isinstance(value, str):
-        return value.strip()
-
-    return value
+    raise ValueError("Unsupported file type. Upload CSV or Excel.")
 
 
-def make_duplicate_report(
-    orders,
-    payments,
-    common_columns
-):
+def clean_column_names(df):
+    df = df.copy()
+    df.columns = [str(column).strip() for column in df.columns]
+    return df
 
-    orders_mask = orders["Order_ID"].duplicated(
-        keep=False
-    )
 
-    payments_mask = payments["Order_ID"].duplicated(
-        keep=False
-    )
-
-    orders_duplicates = orders[orders_mask].copy()
-    payments_duplicates = payments[payments_mask].copy()
-
+def build_duplicate_report(orders, payments):
     duplicate_frames = []
 
-    if not orders_duplicates.empty:
+    for source_name, df in [
+        ("Orders", orders),
+        ("Payments", payments)
+    ]:
+        duplicated = df[
+            df["Order_ID"].duplicated(keep=False)
+        ].copy()
 
-        orders_duplicates["Source"] = "Orders"
-
-        orders_duplicates["Occurrence_Count"] = (
-            orders_duplicates.groupby(
+        if not duplicated.empty:
+            counts = duplicated.groupby(
                 "Order_ID"
             )["Order_ID"].transform("size")
-        )
 
-        orders_duplicates["Review_Status"] = "Needs Review"
+            duplicated.insert(0, "Source", source_name)
+            duplicated["Occurrence_Count"] = counts
+            duplicated["Review_Status"] = "Needs Review"
 
-        duplicate_frames.append(orders_duplicates)
-
-    if not payments_duplicates.empty:
-
-        payments_duplicates["Source"] = "Payments"
-
-        payments_duplicates["Occurrence_Count"] = (
-            payments_duplicates.groupby(
-                "Order_ID"
-            )["Order_ID"].transform("size")
-        )
-
-        payments_duplicates["Review_Status"] = "Needs Review"
-
-        duplicate_frames.append(payments_duplicates)
-
-    duplicate_columns = (
-        ["Source", "Order_ID"]
-        + common_columns
-        + ["Occurrence_Count", "Review_Status"]
-    )
+            duplicate_frames.append(duplicated)
 
     if duplicate_frames:
-
-        duplicate_report = pd.concat(
+        return pd.concat(
             duplicate_frames,
             ignore_index=True
         )
 
-        duplicate_report = duplicate_report[
-            duplicate_columns
+    return pd.DataFrame(
+        columns=[
+            "Source",
+            "Order_ID",
+            "Occurrence_Count",
+            "Review_Status"
         ]
-
-    else:
-
-        duplicate_report = pd.DataFrame(
-            columns=duplicate_columns
-        )
-
-    clean_orders = orders[~orders_mask].copy()
-    clean_payments = payments[~payments_mask].copy()
-
-    return (
-        duplicate_report,
-        clean_orders,
-        clean_payments
     )
 
 
-def build_comparison(
-    orders,
-    payments,
-    common_columns
-):
+def compare_files(orders, payments):
 
-    merged = pd.merge(
-        orders,
-        payments,
+    # Exclude all occurrences of duplicate IDs
+    orders_unique = orders.drop_duplicates(
+        subset=["Order_ID"],
+        keep=False
+    ).copy()
+
+    payments_unique = payments.drop_duplicates(
+        subset=["Order_ID"],
+        keep=False
+    ).copy()
+
+    merged = orders_unique.merge(
+        payments_unique,
         on="Order_ID",
         how="outer",
         suffixes=("_Order", "_Payment"),
         indicator=True
     )
 
+    order_columns = [
+        c for c in orders.columns if c != "Order_ID"
+    ]
+
+    payment_columns = [
+        c for c in payments.columns if c != "Order_ID"
+    ]
+
+    common_columns = [
+        c for c in order_columns if c in payment_columns
+    ]
+
     statuses = []
-    mismatch_lists = []
-    mismatch_details = []
+    mismatch_columns_per_row = []
 
     for _, row in merged.iterrows():
 
         if row["_merge"] == "left_only":
-
             statuses.append("Missing Payment")
-            mismatch_lists.append([])
-            continue
+            mismatch_columns_per_row.append([])
 
-        if row["_merge"] == "right_only":
-
+        elif row["_merge"] == "right_only":
             statuses.append("Missing Order")
-            mismatch_lists.append([])
-            continue
+            mismatch_columns_per_row.append([])
 
-        current_mismatches = []
-
-        for column in common_columns:
-
-            order_value = normalize(
-                row[column + "_Order"]
-            )
-
-            payment_value = normalize(
-                row[column + "_Payment"]
-            )
-
-            if order_value != payment_value:
-
-                current_mismatches.append(column)
-
-                mismatch_details.append({
-                    "Order_ID": row["Order_ID"],
-                    "Mismatched_Column": column,
-                    "Orders_Value": order_value,
-                    "Payments_Value": payment_value
-                })
-
-        mismatch_lists.append(current_mismatches)
-
-        if current_mismatches:
-            statuses.append("Mismatch")
         else:
-            statuses.append("Matched")
+            mismatches = []
 
-    merged["Mismatched_Columns"] = mismatch_lists
+            for column in common_columns:
+
+                left_value = row.get(
+                    f"{column}_Order"
+                )
+
+                right_value = row.get(
+                    f"{column}_Payment"
+                )
+
+                left_missing = pd.isna(left_value)
+                right_missing = pd.isna(right_value)
+
+                if left_missing and right_missing:
+                    continue
+
+                if (
+                    left_missing != right_missing
+                    or left_value != right_value
+                ):
+                    mismatches.append(column)
+
+            mismatch_columns_per_row.append(mismatches)
+
+            if mismatches:
+                statuses.append("Mismatch")
+            else:
+                statuses.append("Matched")
+
+    merged["Mismatched_Columns"] = mismatch_columns_per_row
     merged["Status"] = statuses
 
-    merged.drop(
-        columns=["_merge"],
-        inplace=True
-    )
+    merged = merged.drop(columns=["_merge"])
 
-    report_columns = (
-        ["Order_ID"]
-        + [column + "_Order" for column in common_columns]
-        + [column + "_Payment" for column in common_columns]
-        + ["Mismatched_Columns", "Status"]
-    )
+    mismatch_rows = []
 
-    report = merged[report_columns].copy()
+    for _, row in merged.iterrows():
+
+        for column in row["Mismatched_Columns"]:
+
+            mismatch_rows.append({
+                "Order_ID": row["Order_ID"],
+                "Column": column,
+                "Orders_Value": row.get(
+                    f"{column}_Order"
+                ),
+                "Payments_Value": row.get(
+                    f"{column}_Payment"
+                )
+            })
 
     mismatch_report = pd.DataFrame(
-        mismatch_details,
+        mismatch_rows,
         columns=[
             "Order_ID",
-            "Mismatched_Column",
+            "Column",
             "Orders_Value",
             "Payments_Value"
         ]
     )
 
-    exceptions_report = report[
-        report["Status"] != "Matched"
-    ].copy()
-
-    return report, mismatch_report, exceptions_report
+    return merged, mismatch_report
 
 
-def make_summary(
-    report,
-    duplicate_report
-):
+def create_summary(report, duplicate_report):
 
-    matched = int(
-        (report["Status"] == "Matched").sum()
-    )
+    if report.empty:
+        counts = {}
+    else:
+        counts = report["Status"].value_counts()
 
-    mismatched = int(
-        (report["Status"] == "Mismatch").sum()
-    )
-
-    missing_payment = int(
-        (report["Status"] == "Missing Payment").sum()
-    )
-
-    missing_order = int(
-        (report["Status"] == "Missing Order").sum()
-    )
-
-    duplicates = len(duplicate_report)
-
-    total = len(report) + duplicates
-
-    summary = pd.DataFrame({
-        "Metric": [
-            "Total Records Processed",
-            "Matched",
-            "Mismatched",
-            "Missing Payment",
-            "Missing Order",
-            "Duplicate Records"
-        ],
-        "Count": [
-            total,
-            matched,
-            mismatched,
-            missing_payment,
-            missing_order,
-            duplicates
-        ]
-    })
-
-    return summary, {
-        "Total Records Processed": total,
-        "Matched": matched,
-        "Mismatched": mismatched,
-        "Missing Payment": missing_payment,
-        "Missing Order": missing_order,
-        "Duplicate Records": duplicates
-    }
+    return pd.DataFrame([
+        {
+            "Metric": "Records Compared",
+            "Value": len(report)
+        },
+        {
+            "Metric": "Matched",
+            "Value": int(counts.get("Matched", 0))
+        },
+        {
+            "Metric": "Mismatched",
+            "Value": int(counts.get("Mismatch", 0))
+        },
+        {
+            "Metric": "Missing Payment",
+            "Value": int(counts.get("Missing Payment", 0))
+        },
+        {
+            "Metric": "Missing Order",
+            "Value": int(counts.get("Missing Order", 0))
+        },
+        {
+            "Metric": "Duplicate Rows Requiring Review",
+            "Value": len(duplicate_report)
+        }
+    ])
 
 
-def format_excel(dataframes):
+def create_excel_report(sheets):
 
     output = io.BytesIO()
 
@@ -404,364 +269,289 @@ def format_excel(dataframes):
         engine="openpyxl"
     ) as writer:
 
-        for sheet_name, dataframe in dataframes.items():
-
+        for sheet_name, dataframe in sheets.items():
             dataframe.to_excel(
                 writer,
                 sheet_name=sheet_name,
                 index=False
             )
 
-            worksheet = writer.sheets[sheet_name]
+        workbook = writer.book
 
-            header_fill = PatternFill(
-                fill_type="solid",
-                fgColor="17365D"
-            )
+        header_fill = PatternFill(
+            fill_type="solid",
+            fgColor="17365D"
+        )
 
-            header_font = Font(
-                color="FFFFFF",
-                bold=True
-            )
+        header_font = Font(
+            color="FFFFFF",
+            bold=True
+        )
 
-            for cell in worksheet[1]:
+        exception_fill = PatternFill(
+            fill_type="solid",
+            fgColor="FCE4D6"
+        )
 
-                cell.fill = header_fill
-                cell.font = header_font
-
-                cell.alignment = Alignment(
-                    horizontal="center",
-                    vertical="center"
-                )
+        for worksheet in workbook.worksheets:
 
             worksheet.freeze_panes = "A2"
-
             worksheet.auto_filter.ref = worksheet.dimensions
+
+            for cell in worksheet[1]:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(
+                    horizontal="center"
+                )
 
             for column_cells in worksheet.columns:
 
                 max_length = 0
 
-                letter = get_column_letter(
+                column_letter = get_column_letter(
                     column_cells[0].column
                 )
 
                 for cell in column_cells:
+                    value = (
+                        "" if cell.value is None
+                        else str(cell.value)
+                    )
 
-                    if cell.value is not None:
-
-                        max_length = max(
-                            max_length,
-                            len(str(cell.value))
-                        )
+                    max_length = max(
+                        max_length,
+                        len(value)
+                    )
 
                 worksheet.column_dimensions[
-                    letter
-                ].width = min(max_length + 4, 40)
-
-            headers = [
-                cell.value for cell in worksheet[1]
-            ]
-
-            if "Status" in headers:
-
-                status_index = headers.index("Status") + 1
-
-                for row_number in range(
-                    2,
-                    worksheet.max_row + 1
-                ):
-
-                    status = worksheet.cell(
-                        row=row_number,
-                        column=status_index
-                    ).value
-
-                    if status and status != "Matched":
-
-                        for cell in worksheet[row_number]:
-
-                            cell.fill = PatternFill(
-                                fill_type="solid",
-                                fgColor="FFF2CC"
-                            )
-
-            if "Review_Status" in headers:
-
-                review_index = (
-                    headers.index("Review_Status") + 1
+                    column_letter
+                ].width = min(
+                    max(max_length + 2, 12),
+                    35
                 )
 
-                for row_number in range(
-                    2,
-                    worksheet.max_row + 1
-                ):
+            if worksheet.title == "Complete Report":
 
-                    review_status = worksheet.cell(
-                        row=row_number,
-                        column=review_index
-                    ).value
+                headers = {
+                    cell.value: cell.column
+                    for cell in worksheet[1]
+                }
 
-                    if review_status == "Needs Review":
+                status_column = headers.get("Status")
 
-                        for cell in worksheet[row_number]:
+                if status_column:
 
-                            cell.fill = PatternFill(
-                                fill_type="solid",
-                                fgColor="FCE4D6"
-                            )
+                    for row_number in range(
+                        2,
+                        worksheet.max_row + 1
+                    ):
+
+                        status = worksheet.cell(
+                            row=row_number,
+                            column=status_column
+                        ).value
+
+                        if status != "Matched":
+
+                            for cell in worksheet[row_number]:
+                                cell.fill = exception_fill
 
     output.seek(0)
 
     return output.getvalue()
 
 
-# =========================================================
-# 4. APPLICATION HEADER
-# =========================================================
-
-st.markdown("""
-<div style="
-    background-color:#FFFFFF;
-    padding:25px;
-    border:1px solid #E1EAF4;
-    border-radius:14px;
-    margin-bottom:25px;
-">
-
-    <div class="main-title">📊 DataMatch</div>
-
-    <div class="subtitle">
-        Intelligent File Comparison & Reconciliation System
-    </div>
-
-    <div style="
-        margin-top:15px;
-        color:#1D5FA7;
-        font-size:13px;
-        font-weight:600;
-    ">
-        DATA VALIDATION | RECONCILIATION | EXCEPTION REPORTING
-    </div>
-
-</div>
-""", unsafe_allow_html=True)
-
-
-# =========================================================
-# 5. FILE UPLOAD SECTION
-# =========================================================
+# ---------------------------------------------------------
+# FILE UPLOAD
+# ---------------------------------------------------------
 
 st.markdown(
     '<div class="section-title">1. Upload Files</div>',
     unsafe_allow_html=True
 )
 
-col1, col2 = st.columns(2)
+left_column, right_column = st.columns(2)
 
-with col1:
-
-    st.markdown("**Orders File**")
+with left_column:
 
     orders_file = st.file_uploader(
-        "Upload Orders Excel or CSV",
+        "Orders File",
         type=["xlsx", "xls", "csv"],
-        key="orders_upload"
+        help="Upload the Orders Excel or CSV file."
     )
 
-with col2:
-
-    st.markdown("**Payments File**")
+with right_column:
 
     payments_file = st.file_uploader(
-        "Upload Payments Excel or CSV",
+        "Payments File",
         type=["xlsx", "xls", "csv"],
-        key="payments_upload"
+        help="Upload the Payments Excel or CSV file."
     )
 
 
-# =========================================================
-# 6. RUN RECONCILIATION
-# =========================================================
+# ---------------------------------------------------------
+# VALIDATION AND RECONCILIATION
+# ---------------------------------------------------------
 
-if st.button(
-    "Run Reconciliation",
-    use_container_width=True
-):
+if orders_file is not None and payments_file is not None:
 
-    if orders_file is None or payments_file is None:
+    try:
 
-        st.warning("Please upload both files.")
+        orders_df = clean_column_names(
+            read_uploaded_file(orders_file)
+        )
 
-    else:
+        payments_df = clean_column_names(
+            read_uploaded_file(payments_file)
+        )
 
-        orders = read_file(orders_file)
-        payments = read_file(payments_file)
+        st.success("Both files loaded successfully!")
 
-        if orders.empty or payments.empty:
+        # FILE PREVIEW
 
-            st.error(
-                "One or both uploaded files contain no records."
+        st.markdown(
+            '<div class="section-title">2. File Preview</div>',
+            unsafe_allow_html=True
+        )
+
+        preview_left, preview_right = st.columns(2)
+
+        with preview_left:
+
+            st.markdown("**Orders Preview**")
+
+            st.dataframe(
+                orders_df.head(10),
+                use_container_width=True,
+                hide_index=True
             )
 
-            st.stop()
+        with preview_right:
 
-        if "Order_ID" not in orders.columns:
+            st.markdown("**Payments Preview**")
 
-            st.error(
-                "Order_ID column is missing in Orders file."
+            st.dataframe(
+                payments_df.head(10),
+                use_container_width=True,
+                hide_index=True
             )
 
-            st.stop()
+        # INPUT VALIDATION
 
-        if "Order_ID" not in payments.columns:
-
+        if "Order_ID" not in orders_df.columns:
             st.error(
-                "Order_ID column is missing in Payments file."
+                "The Orders file must contain an 'Order_ID' column."
             )
-
             st.stop()
 
-        # Work on copies
-        orders = orders.copy()
-        payments = payments.copy()
-
-        # Normalize identifier values
-        orders["Order_ID"] = (
-            orders["Order_ID"].astype("string").str.strip()
-        )
-
-        payments["Order_ID"] = (
-            payments["Order_ID"].astype("string").str.strip()
-        )
-
-        # Check blank identifiers
-        invalid_orders = (
-            orders["Order_ID"].isna()
-            | orders["Order_ID"].eq("")
-        )
-
-        invalid_payments = (
-            payments["Order_ID"].isna()
-            | payments["Order_ID"].eq("")
-        )
-
-        if invalid_orders.any() or invalid_payments.any():
-
+        if "Order_ID" not in payments_df.columns:
             st.error(
-                "Blank Order_ID values found. "
-                "Please correct the files before comparing."
+                "The Payments file must contain an 'Order_ID' column."
             )
-
             st.stop()
 
-        # Find common comparison columns
-        common_columns = [
-            column
-            for column in orders.columns
-            if column in payments.columns
-            and column != "Order_ID"
-        ]
+        if (
+            orders_df["Order_ID"].isna().any()
+            or payments_df["Order_ID"].isna().any()
+        ):
+            st.error(
+                "Order_ID contains blank values. "
+                "Please correct the files and upload again."
+            )
+            st.stop()
 
-        # Detect duplicates and prepare clean files
-        (
-            duplicate_report,
-            clean_orders,
-            clean_payments
-        ) = make_duplicate_report(
-            orders,
-            payments,
-            common_columns
+        # GENERATE REPORTS
+
+        duplicate_report = build_duplicate_report(
+            orders_df,
+            payments_df
         )
 
-        # Run comparison
-        (
-            report,
-            mismatch_report,
-            exceptions_report
-        ) = build_comparison(
-            clean_orders,
-            clean_payments,
-            common_columns
+        report, mismatch_report = compare_files(
+            orders_df,
+            payments_df
         )
 
-        # Create summary
-        summary, counts = make_summary(
+        exceptions_report = report[
+            report["Status"] != "Matched"
+        ].copy()
+
+        summary = create_summary(
             report,
             duplicate_report
         )
 
-        # =================================================
-        # 7. DASHBOARD
-        # =================================================
-
-        st.markdown("---")
+        # -------------------------------------------------
+        # DASHBOARD
+        # -------------------------------------------------
 
         st.markdown(
-            '<div class="section-title">'
-            '2. Reconciliation Dashboard'
-            '</div>',
+            '<div class="section-title">3. Reconciliation Dashboard</div>',
             unsafe_allow_html=True
         )
 
-        metrics = list(counts.items())
+        if report.empty:
+            status_counts = {}
+        else:
+            status_counts = report["Status"].value_counts()
 
-        metric_columns = st.columns(3)
-
-        for index, (label, value) in enumerate(metrics):
-
-            with metric_columns[index % 3]:
-
-                st.markdown(
-                    f"""
-                    <div class="metric-card">
-                        <div class="metric-label">{label}</div>
-                        <div class="metric-value">{value:,}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-        # =================================================
-        # 8. RECONCILIATION CHART
-        # =================================================
-
-        st.markdown(
-            '<div class="section-title">'
-            '3. Reconciliation Summary'
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        chart_data = pd.DataFrame({
-            "Status": [
+        metrics = [
+            (
                 "Matched",
-                "Mismatch",
+                int(status_counts.get("Matched", 0))
+            ),
+            (
+                "Mismatched",
+                int(status_counts.get("Mismatch", 0))
+            ),
+            (
                 "Missing Payment",
+                int(status_counts.get("Missing Payment", 0))
+            ),
+            (
                 "Missing Order",
-                "Duplicates"
-            ],
-            "Records": [
-                counts["Matched"],
-                counts["Mismatched"],
-                counts["Missing Payment"],
-                counts["Missing Order"],
-                counts["Duplicate Records"]
-            ]
-        })
+                int(status_counts.get("Missing Order", 0))
+            ),
+            (
+                "Duplicate Rows",
+                len(duplicate_report)
+            )
+        ]
 
-        st.bar_chart(
-            chart_data.set_index("Status")
-        )
+        metric_columns = st.columns(5)
 
-        # =================================================
-        # 9. COMPLETE COMPARISON REPORT
-        # =================================================
+        for metric_column, (label, value) in zip(
+            metric_columns,
+            metrics
+        ):
+            metric_column.metric(label, value)
+
+        if not report.empty:
+
+            chart_data = pd.DataFrame({
+                "Status": [
+                    "Matched",
+                    "Mismatch",
+                    "Missing Payment",
+                    "Missing Order"
+                ],
+                "Records": [
+                    int(status_counts.get("Matched", 0)),
+                    int(status_counts.get("Mismatch", 0)),
+                    int(status_counts.get("Missing Payment", 0)),
+                    int(status_counts.get("Missing Order", 0))
+                ]
+            }).set_index("Status")
+
+            st.bar_chart(chart_data)
+
+        # -------------------------------------------------
+        # COMPLETE REPORT
+        # -------------------------------------------------
 
         st.markdown(
-            '<div class="section-title">'
-            '4. Complete Comparison Report'
-            '</div>',
+            '<div class="section-title">4. Complete Comparison Report</div>',
             unsafe_allow_html=True
         )
 
@@ -771,14 +561,12 @@ if st.button(
             hide_index=True
         )
 
-        # =================================================
-        # 10. MISMATCH ANALYSIS
-        # =================================================
+        # -------------------------------------------------
+        # MISMATCH ANALYSIS
+        # -------------------------------------------------
 
         st.markdown(
-            '<div class="section-title">'
-            '5. Detailed Mismatch Analysis'
-            '</div>',
+            '<div class="section-title">5. Detailed Mismatch Analysis</div>',
             unsafe_allow_html=True
         )
 
@@ -794,14 +582,12 @@ if st.button(
                 hide_index=True
             )
 
-        # =================================================
-        # 11. EXCEPTIONS REPORT
-        # =================================================
+        # -------------------------------------------------
+        # EXCEPTIONS REPORT
+        # -------------------------------------------------
 
         st.markdown(
-            '<div class="section-title">'
-            '6. Exceptions Report'
-            '</div>',
+            '<div class="section-title">6. Exceptions Report</div>',
             unsafe_allow_html=True
         )
 
@@ -817,14 +603,12 @@ if st.button(
                 hide_index=True
             )
 
-        # =================================================
-        # 12. DUPLICATE REVIEW
-        # =================================================
+        # -------------------------------------------------
+        # DUPLICATE REVIEW
+        # -------------------------------------------------
 
         st.markdown(
-            '<div class="section-title">'
-            '7. Duplicate Review Report'
-            '</div>',
+            '<div class="section-title">7. Duplicate Review Report</div>',
             unsafe_allow_html=True
         )
 
@@ -845,34 +629,31 @@ if st.button(
                 hide_index=True
             )
 
-        # =================================================
-        # 13. EXCEL REPORT
-        # =================================================
+        # -------------------------------------------------
+        # EXCEL REPORT
+        # -------------------------------------------------
 
-        
-st.markdown(
-    '<div class="section-title">'
-    '8. Download Reconciliation Report'
-    '</div>',
-    unsafe_allow_html=True
-)
+        st.markdown(
+            '<div class="section-title">8. Download Reconciliation Report</div>',
+            unsafe_allow_html=True
+        )
 
-excel_data = format_excel({
-    "Summary": summary,
-    "Complete Report": report,
-    "Exceptions": exceptions_report,
-    "Mismatch Details": mismatch_report,
-    "Duplicate Review": duplicate_report
-})
+        excel_data = create_excel_report({
+            "Summary": summary,
+            "Complete Report": report,
+            "Exceptions": exceptions_report,
+            "Mismatch Details": mismatch_report,
+            "Duplicate Review": duplicate_report
+        })
 
-st.markdown("""
-<div class="info-card">
-    <b>Excel report is ready.</b>
-    <p style="color:#64748B;">
-        Your reconciliation report is ready to download.
-    </p>
-</div>
-""", unsafe_allow_html=True)
+        st.markdown("""
+        <div class="info-card">
+            <b>Excel report is ready.</b>
+            <p style="color:#64748B;">
+                Download the multi-sheet reconciliation report below.
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
 
         st.download_button(
             label="Download Excel Report",
@@ -880,3 +661,27 @@ st.markdown("""
             file_name="DataMatch_Reconciliation_Report.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
+
+    except Exception as error:
+
+        st.error(
+            f"Unable to process the uploaded files: {error}"
+        )
+
+else:
+
+    st.info(
+        "Upload both the Orders and Payments files "
+        "to begin reconciliation."
+    )
+
+
+# ---------------------------------------------------------
+# FOOTER
+# ---------------------------------------------------------
+
+st.markdown("---")
+
+st.caption(
+    "DataMatch | Intelligent File Comparison & Reconciliation System"
+)
